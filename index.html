@@ -179,13 +179,13 @@ dialog input[type=text]{background:var(--bg3)}
   <h1>Mugge</h1><p>Deine Musik aus der Dropbox, mit Covern, in jedem Browser.</p>
   <div class="err" id="serr" role="alert" hidden></div>
   <ol id="steps">
-   <li><strong>1. Dropbox-Zugang anlegen</strong><span class="dim">Öffne die <a href="https://www.dropbox.com/developers/apps/create" target="_blank" rel="noopener">App-Konsole von Dropbox</a>, wähle «Scoped access» und «Full Dropbox» und gib einen beliebigen Namen ein.</span></li>
+   <li><strong>1. Dropbox-Zugang anlegen</strong><span class="dim">Öffne die <a href="https://www.dropbox.com/developers/apps/create" target="_blank" rel="noopener">App-Konsole von Dropbox</a>, wähle «Scoped access», dann unbedingt «Full Dropbox» (nicht «App folder», das lässt sich später nicht ändern) und gib einen beliebigen Namen ein.</span></li>
    <li><strong>2. Leserechte einschalten</strong><span class="dim">Im Reiter «Permissions» diese zwei anhaken und unten auf «Submit» klicken: files.metadata.read und files.content.read</span></li>
    <li id="redir"><strong>3. Diese Adresse eintragen</strong><span class="dim">Im Reiter «Settings» unter «Redirect URIs»:</span><div class="copy"><code id="uri"></code><button id="cpuri">Kopieren</button></div></li>
    <li><label for="key"><strong>4. App key einfügen</strong></label><span class="dim">Er steht ebenfalls unter «Settings». Das App secret brauchst du nicht.</span><input type="text" id="key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="zum Beispiel ab12cd34ef56gh7"></li>
   </ol>
   <label class="chk"><input type="checkbox" id="stay" checked><span>Auf diesem Gerät angemeldet bleiben</span></label>
-  <div class="act"><button class="btn main" id="login">Mit Dropbox anmelden</button><button class="btn" id="demo">Demo ansehen</button></div>
+  <div class="act"><button class="btn main" id="login">Mit Dropbox anmelden</button><button class="btn" id="other" hidden>Anderer App key</button><button class="btn" id="demo">Demo ansehen</button></div>
   <details id="man"><summary>Anmeldung klappt nicht?</summary><p class="dim">Hol dir bei Dropbox einen Code und füge ihn hier ein.</p><div class="act" style="margin-top:12px"><button class="btn" id="mopen">Code holen</button></div><div class="copy" style="padding-left:2px"><input type="text" id="mcode" aria-label="Code von Dropbox" placeholder="Code von Dropbox" autocomplete="off"><button id="mgo">Weiter</button></div></details>
  </div>
 </section>
@@ -443,7 +443,7 @@ async function take(r,off,len){const rd=r.body.getReader(),out=new Uint8Array(of
 /* ---------- Bibliothek ---------- */
 const AUDIO=/\.(mp3|m4a|m4b|aac|mp4a|flac|wav|ogg|oga|opus|aiff?|caf)$/i,IMG=/\.(jpe?g|png|webp|gif|bmp|tiff?)$/i;
 const DISC=/^(?:cd|dis[ck]|disque|vinyl|lp|platte|side|seite)[\s._-]*(\d{1,2}|[a-h])\b/i,ART=/^(covers?|artworks?|art|scans?|images?|booklet|bilder)$/i;
-let lib={files:{},dirs:{},cursor:null,root:null},tags={},albums=[],byId=new Map,tracks=new Map,peqFiles=[],scanning=false;
+let lib={files:{},dirs:{},cursor:null,root:null},tags={},albums=[],byId=new Map,tracks=new Map,peqFiles=[],scanning=false,scanErr='';
 const up=p=>p.slice(0,Math.max(0,p.lastIndexOf('/'))),base=p=>p.slice(p.lastIndexOf('/')+1);
 let tagT;const saveTags=()=>{clearTimeout(tagT);tagT=setTimeout(()=>db.put('kv','tags',tags),2500)};
 function takeEntries(es){
@@ -455,7 +455,7 @@ function takeEntries(es){
   }
 }
 async function scan(full){
-  if(scanning||DEMO)return;scanning=true;
+  if(scanning||DEMO)return;scanning=true;scanErr='';let redraw=false;
   try{
     if(full||!lib.cursor){lib={files:{},dirs:{},cursor:null,root:lib.root,rootName:lib.rootName}}
     let first=!lib.cursor,changed=first,j;
@@ -468,8 +468,9 @@ async function scan(full){
       if(!j.has_more)break;j=await rpc('files/list_folder/continue',{cursor:j.cursor});
     }
     lib.cursor=j.cursor;await db.put('kv','lib',lib);note('');
-    if(changed||!albums.length){build();render()}
-  }catch(e){note('');fail(e)}finally{scanning=false}
+    if(changed||!albums.length){build();redraw=true}
+  }catch(e){note('');scanErr=e.message||'Unbekannter Fehler';redraw=!albums.length;fail(e)}finally{scanning=false}
+  if(redraw&&!$('#app').hidden)render();
   loadPeqFiles();enrichAll();
 }
 const cleanName=s=>s.replace(/[\[(](?:flac|mp3|wav|web|cd|vinyl|lp|ep|\d{2,3}\s?k(?:bps)?|v0|320|16|24)[^\])]*[\])]/gi,'').replace(/_/g,' ').replace(/\s{2,}/g,' ').trim();
@@ -636,7 +637,7 @@ function render(keep){
     if(ts.length){m.insertAdjacentHTML('beforeend','<h2 class="sub">Titel</h2><div class="rows"></div>');rowsCtx=ts;chunked($('.rows',m),ts,t=>row(t))}
     mark();return;
   }
-  if(!albums.length){m.innerHTML=scanning?'':'<div class="empty"><p>In diesem Ordner liegt keine Musik, die der Browser abspielen kann.</p><p style="margin-top:18px"><button class="btn main" id="pick">Anderen Ordner wählen</button></p></div>';if($('#pick'))$('#pick').onclick=()=>pickFolder();return}
+  if(!albums.length){emptyView(m);return}
   if(view.v==='alben'){
     m.innerHTML=`<div class="hd"><h1>${nf.format(albums.length)} ${albums.length===1?'Album':'Alben'}</h1><select id="sort" aria-label="Sortieren"><option value="artist">Nach Künstler</option><option value="title">Nach Titel</option><option value="neu">Neu dazugekommen</option><option value="year">Nach Jahr</option></select></div><div class="grid"></div>`;
     $('#sort').value=cfg.sort;$('#sort').onchange=e=>{cfg.sort=e.target.value;saveCfg();sortAlbums();render()};chunked($('.grid',m),albums,card);
@@ -654,6 +655,17 @@ function render(keep){
   }else if(view.v==='album')albumView(m,byId.get(view.id));
   mark();if(keep===true)scrollTo(0,y);
 }
+/* Leerer Zustand: immer sagen, woran es liegt */
+const APPF='Dropbox zeigt dieser Seite nur einen leeren Ordner. Vermutlich wurde der Zugang mit «App folder» statt «Full Dropbox» angelegt. Das lässt sich nachträglich nicht umstellen: Lege in der App-Konsole einen neuen Zugang mit «Full Dropbox» an und trage hier den neuen App key ein.';
+const sawNothing=()=>lib.root===''&&!!lib.cursor&&!Object.keys(lib.files).length&&!Object.keys(lib.dirs).length;
+function emptyView(m){
+  if(scanning){m.replaceChildren();return}
+  const none=sawNothing(),t=scanErr?`Dropbox konnte nicht gelesen werden: ${scanErr}`:none?APPF:lib.root==null?'Wähle zuerst den Ordner, in dem deine Musik liegt.':lib.cursor?'In diesem Ordner liegt keine Musik, die der Browser abspielen kann.':'';
+  if(!t){m.replaceChildren();return}
+  m.innerHTML=`<div class="empty"><p>${esc(t)}</p><div class="act" style="margin-top:20px">${scanErr?'<button class="btn main" id="again">Nochmals versuchen</button>':''}${none?'<button class="btn main" id="nkey">Neuen App key eintragen</button>':'<button class="btn" id="pick">Ordner wählen</button>'}</div></div>`;
+  if($('#again'))$('#again').onclick=()=>{scanErr='';scan();render()};if($('#pick'))$('#pick').onclick=()=>pickFolder();if($('#nkey'))$('#nkey').onclick=newKey;
+}
+async function newKey(){if(dlg.open)dlg.close();player.stop();setTok(null,true);lsSet('tok',null,'s');lsSet('key',null);lsSet('key',null,'s');lsSet('last',null);await db.wipe();lib={files:{},dirs:{},cursor:null,root:null};tags={};albums=[];byId=new Map;tracks=new Map;setup()}
 function albumView(m,al){
   if(!al){view={v:'alben'};return render()}
   const draw=()=>{retitle(al);rowsCtx=al.tr;let disc=null;const multi=new Set(al.tr.map(t=>t.disc||tags[t.id]?.d||0)).size>1;
@@ -794,12 +806,12 @@ $('#set').onclick=()=>{
 const copy=async s=>{try{await navigator.clipboard.writeText(s);toast('Kopiert',1500)}catch{toast('Bitte von Hand markieren und kopieren')}};
 async function logout(){dlg.close();player.stop();if(!DEMO){try{await call(API_HOST+'/2/auth/token/revoke',t=>({method:'POST',headers:{Authorization:'Bearer '+t}}),1)}catch{}setTok(null,true);lsSet('tok',null,'s');lsSet('last',null);await db.wipe()}location.replace(here())}
 async function pickFolder(path='',name='Dropbox',trail=[]){
-  box('Wo liegt deine Musik?',`<p class="dim">${esc([...trail.map(x=>x.name),name].join(' / '))}</p><div id="fl"><p class="dim">Lade Ordner …</p></div><div class="act" style="margin:16px 0 0"><button class="btn main" id="fok">${path?'Diesen Ordner nehmen':'Ganze Dropbox nehmen'}</button>${path?'<button class="btn" id="fup">Zurück</button>':''}</div>`);
-  $('#fok').onclick=async()=>{dlg.close();player.stop();lib={files:{},dirs:{},cursor:null,root:path,rootName:[...trail.slice(1).map(x=>x.name),...(path?[name]:[])].join(' / ')};albums=[];byId=new Map;tracks=new Map;view={v:'alben'};render();const n=lib.rootName;await scan(true);lib.rootName=n;db.put('kv','lib',lib)};
+  box('Wo liegt deine Musik?',`<p class="dim">${esc([...trail.map(x=>x.name),name].join(' / '))}</p><div id="fl"><p class="dim">Lade Ordner …</p></div><div class="act" style="margin:16px 0 0"><button class="btn main" id="fok">${path?'Diesen Ordner nehmen':'Ganze Dropbox nehmen'}</button>${path?'<button class="btn" id="fup">Zurück</button>':''}</div>${path?'':'<details id="miss"><summary>Mein Ordner fehlt in der Liste</summary><p class="dim">Dann wurde der Dropbox-Zugang wohl mit «App folder» statt «Full Dropbox» angelegt. Lege in der App-Konsole einen neuen mit «Full Dropbox» an.</p><button class="btn" id="fkey" style="margin-top:8px">Neuen App key eintragen</button></details>'}`);if($('#fkey'))$('#fkey').onclick=newKey;
+  $('#fok').onclick=async()=>{dlg.close();player.stop();lib={files:{},dirs:{},cursor:null,root:path,rootName:[...trail.slice(1).map(x=>x.name),...(path?[name]:[])].join(' / ')};albums=[];byId=new Map;tracks=new Map;view={v:'alben'};scanErr='';const p=scan(true);render();await p};
   if($('#fup'))$('#fup').onclick=()=>{const p=trail.at(-1);pickFolder(p.path,p.name,trail.slice(0,-1))};
   try{let j=await rpc('files/list_folder',{path,limit:2000}),es=j.entries;while(j.has_more){j=await rpc('files/list_folder/continue',{cursor:j.cursor});es=es.concat(j.entries)}
     const d=es.filter(e=>e['.tag']==='folder').sort((a,b)=>/mus[ik]|mugge/i.test(b.name)-/mus[ik]|mugge/i.test(a.name)||cmp(a.name,b.name)),h=$('#fl');if(!h)return;
-    h.innerHTML=d.map((e,i)=>`<button class="row" data-f="${i}"><span class="m"><div class="el">${esc(e.name)}</div></span><span class="ic" style="transform:scaleX(-1)">${ico('left')}</span></button>`).join('')||'<p class="dim">Keine Unterordner.</p>';
+    h.innerHTML=d.map((e,i)=>`<button class="row" data-f="${i}"><span class="m"><div class="el">${esc(e.name)}</div></span><span class="ic" style="transform:scaleX(-1)">${ico('left')}</span></button>`).join('')||(path?'<p class="dim">Keine Unterordner.</p>':'<p>Dropbox zeigt hier keinen einzigen Ordner.</p>');if(!d.length&&!path)$('#miss').open=true;
     for(const b of $$('[data-f]',h))b.onclick=()=>{const e=d[+b.dataset.f];pickFolder(e.path_lower,e.name,[...trail,{path,name}])}}
   catch(e){dlg.close();fail(e)}
 }
@@ -808,7 +820,7 @@ async function pickFolder(path='',name='Dropbox',trail=[]){
 function fail(e){console.warn(e);if(e.auth&&!DEMO){setTok(null,persist);lsSet('tok',null,'s');player.stop();setup(e.message);return}toast(e.message==='Failed to fetch'||e.name==='TypeError'?'Keine Verbindung zu Dropbox. Prüfe das Internet und versuche es nochmals.':e.message,6000)}
 async function setup(err){
   $('#app').hidden=true;$('#setup').hidden=false;$('#serr').hidden=!err;$('#serr').textContent=err||'';$('#uri').textContent=here();const k=appKey();$('#key').value=k;
-  const web=/^https?:$/.test(location.protocol);$('#steps').hidden=!!k&&!err;if(!web){$('#redir').hidden=true;$('#login').hidden=true;$('#man').open=true}
+  const web=/^https?:$/.test(location.protocol);$('#steps').hidden=!!k&&!err;$('#other').hidden=!k||!!err;$('#other').onclick=()=>{$('#steps').hidden=false;$('#other').hidden=true;$('#key').value='';$('#key').focus()};if(!web){$('#redir').hidden=true;$('#login').hidden=true;$('#man').open=true}
   $('#cpuri').onclick=()=>copy(here());
   const key=()=>{const v=($('#key').value||'').trim();if(!/^[a-z0-9]{8,}$/i.test(v)){$('#steps').hidden=false;$('#key').focus();toast('Füge zuerst den App key aus Dropbox ein');return null}return v};
   $('#login').onclick=async()=>{const v=key();if(v)location.assign(await authUrl(v,$('#stay').checked,true))};
@@ -827,7 +839,7 @@ async function boot(){
 }
 (async()=>{
   theme();if(IN_ARTIFACT)return startDemo();
-  const p=new URLSearchParams(location.search),k=p.get('k');if(k&&/^[a-z0-9]{8,}$/i.test(k))lsSet('key',k);
+  const p=new URLSearchParams(location.search),k=p.get('k');if(k&&/^[a-z0-9]{8,}$/i.test(k)){if(tok&&appKey()&&appKey()!==k){setTok(null,true);lsSet('tok',null,'s');await db.wipe()}lsSet('key',k)}
   if(p.has('code')||p.has('error')||k)try{history.replaceState(null,'',location.pathname)}catch{}
   if(p.has('error'))return setup(p.get('error_description')||'Dropbox hat die Anmeldung abgebrochen.');
   if(p.has('code'))try{await finishLogin(p.get('code'),p.get('state')||'')}catch(e){return setup(e.message)}
