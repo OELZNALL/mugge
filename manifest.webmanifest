@@ -1,1 +1,1 @@
-{"name":"Mugge","short_name":"Mugge","start_url":"./","scope":"./","display":"standalone","background_color":"#17120f","theme_color":"#17120f","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}
+{"name":"Mugge","short_name":"Mugge","display":"standalone","background_color":"#17120f","theme_color":"#17120f","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}
