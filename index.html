@@ -861,7 +861,7 @@ if (typeof exports === 'object' && typeof module === 'object') {
 <script>
 {
 /* App key von Dropbox: kann leer bleiben, dann fragt die Seite danach. Er ist kein Geheimnis. */
-const APP_KEY='',BUILD='25.12.2026, 18:03';
+const APP_KEY='',BUILD='25.12.2026, 18:24';
 const API_HOST='https://api.dropboxapi.com',CONTENT_HOST='https://content.dropboxapi.com',IN_ARTIFACT=false;
 /* ---------- Tags lesen: MP3 (ID3v2), FLAC, M4A ---------- */
 const dec=(enc,b)=>new TextDecoder(enc).decode(b);
@@ -2586,10 +2586,12 @@ const mixer=(()=>{
   /* Im Loop: um wie viel die abgerollte Welle der Stelle im Song voraus ist */
   const over0=(d,t)=>{const s=d.seg;return d.loop&&d.play&&s?s.p+(s.o||0)+Math.max(0,t-s.t)*s.r-at(d,t):0};
   const ok=d=>!!d.g&&!d.g.weak,linked=()=>S().sync&&ok(D[0])&&ok(D[1]);
+  /* tb: BPM eines Songs, auch ohne erkannten Takt, wenn sie aus rekordbox, den Tags oder der Analyse bekannt sind. Dann gleicht Sync nur das Tempo an (synced), nicht die Schläge (linked) */
+  const tb=d=>!d.g?0:d.g.weak?bpmOf(d.t):d.g.bpm,bb=d=>tb(d)||120,synced=()=>S().sync&&tb(D[0])>0&&tb(D[1])>0;
   /* Der Master gibt das Tempo vor und wird nie nachgeregelt, das andere Deck folgt ihm. Läuft nur eines, führt dieses */
   const mstr=()=>D[S().ms?1:0],lead=()=>{const m=mstr(),o=other(m);return m.play&&!(m.hold&&o.play)?m:o.play?o:null};
   const oct=r=>{while(r>1.42)r/=2;while(r<.71)r*=2;return r};
-  const rateOf=d=>S().sync&&ok(d)&&tempo?oct(tempo/d.g.bpm):d.or;
+  const rateOf=d=>S().sync&&tb(d)&&tempo?oct(tempo/tb(d)):d.or;
   /* Schläge von b je Schlag von a: 1, bei halbem oder doppeltem Tempo ½ oder 2 */
   const mult=(a,b)=>{const q=a.g.bpm*a.r/(b.g.bpm*b.r);return q>1.42?2:q<.71?.5:1};
   /* ---- Starten, versetzen, anhalten: immer mit 4 ms Blende, darum ohne Knacken ---- */
@@ -2650,7 +2652,7 @@ const mixer=(()=>{
   function letGo(d,v=0){const g=d.gb;if(!g)return;d.gb=null;if(d.loop&&(d.pos<d.loop.a-.01||d.pos>=d.loop.b))d.loop=null;if(g.was){scrubOff(d);const from=d.pos;play(d,true);ease(d,from)}else if(v&&!CALM)d.fl={v,t:performance.now()};else scrubOff(d);ui()}
   function toggle(d){if(d.gb){d.gb.was=!d.gb.was;return ui()}if(d.hold){d.hold=false;return ui()}if(!d.play)return play(d);pause(d)}
   /* ---- Tempo ---- */
-  const br=d=>d.bn?d.bn.r:d.r,eff=d=>d.g?d.g.bpm*br(d):0;
+  const br=d=>d.bn?d.bn.r:d.r,eff=d=>tb(d)*br(d);
   /* ---- Nudge: ein Deck läuft kurz 4 % schneller oder langsamer (antippen 5 ms, halten 40 ms pro Sekunde), das Tempo bleibt. off: um so viele Sekunden ist A gegenüber dem Taktgleichstand voraus; Sync hält diesen Versatz ---- */
   const lead0=l=>l.n?-off:off;
   function bend(d,s){
@@ -2663,11 +2665,16 @@ const mixer=(()=>{
   function offZero(){off=0;const l=lead(),f=l&&other(l);if(f&&f.play&&linked()){const from=at(f,now()),t=now()+late();spawn(f,t,onBeat(f,at(f,t),t));ease(f,from)}ui()}
   /* Gemeinsames Tempo auf beide Decks legen. Wartet eines noch auf seinen Einsatz, wird dieser neu berechnet */
   function spread(){for(const x of D)bendEnd(x,true);for(const x of D)if(x.buf)setRate(x,rateOf(x));const f=D.find(x=>x.wait);if(f&&!auto&&linked()&&other(f).play){const p=f.seg.p,t=now()+late(),w=meet(other(f),f,p,t);spawn(f,w,p);f.wait=w-t>.12?w:0}}
-  const glEnd=()=>{clearInterval(glT);glT=0};
+  const glEnd=()=>{if(!glT)return;clearInterval(glT);glT=0;if(!S().sync)for(const x of D)if(x.buf)setRate(x,x.or)};
   /* Ein Deck zum Master machen: Es bekommt sein Originaltempo. Läuft Musik, gleitet das Tempo in einer knappen Sekunde dorthin */
-  function master(n){const d=D[n],re=auto&&now()<auto.w;if(re)endAuto(true);glEnd();S().ms=n;saveCfg();if(S().sync&&ok(d)){const z=d.g.bpm,a=eff(d),t0=performance.now();if(d.buf&&(D[0].play||D[1].play)&&Math.abs(z/a-1)>5e-4)glT=setInterval(()=>{const k=Math.min(1,(performance.now()-t0)/800);tempo=a+(z-a)*k;if(k===1)glEnd();spread();ui()},50);else{tempo=z;spread()}}if(re)return test();ui()}
-  function setTempo(d,v){if(!d.g||!v)return;glEnd();for(const x of D)bendEnd(x,true);if(S().sync&&ok(d)){tempo=tempo?tempo*v/(d.g.bpm*rateOf(d)):v;spread()}else{d.or=Math.max(.5,Math.min(2,v/d.g.bpm));setRate(d,d.or)}ui()}
-  const nudge=(d,s)=>d.g&&setTempo(d,(Math.round(eff(d)*10)+s)/10);
+  function master(n){const d=D[n],re=auto&&now()<auto.w;if(re)endAuto(true);glEnd();S().ms=n;saveCfg();if(S().sync&&tb(d)){const z=tb(d),a=eff(d),t0=performance.now();if(d.buf&&(D[0].play||D[1].play)&&Math.abs(z/a-1)>5e-4)glT=setInterval(()=>{const k=Math.min(1,(performance.now()-t0)/800);tempo=a+(z-a)*k;if(k===1)glEnd();spread();ui()},50);else{tempo=z;spread()}}if(re)return test();ui()}
+  /* Sync ein: Das andere Deck übernimmt das Tempo des Masters und rückt auf seine Schläge. Sync aus: Jeder Song kehrt in sein Originaltempo zurück, laufende in einer knappen Sekunde */
+  function sync(){const M=S(),re=auto&&now()<auto.w;if(re)endAuto(true);glEnd();for(const x of D)bendEnd(x,true);M.sync=!M.sync;saveCfg();off=0;
+    if(M.sync){const l=[mstr(),other(mstr())].find(d=>d.buf&&tb(d));if(l)tempo=eff(l);for(const x of D)x.or=1;spread();const L=lead(),f=L&&other(L);if(f?.play&&!f.wait&&linked()){const from=at(f,now()),t=now()+late();spawn(f,t,onBeat(f,at(f,t),t));ease(f,from)}}
+    else{const a=D.map(x=>x.r),t0=performance.now();for(const x of D){x.or=1;if(!x.play&&x.buf)setRate(x,1)}if(D.some(x=>x.play))glT=setInterval(()=>{const k=Math.min(1,(performance.now()-t0)/800);D.forEach((x,i)=>{if(x.play)setRate(x,a[i]+(1-a[i])*k)});if(k===1)glEnd();ui()},50)}
+    if(re)return test();ui()}
+  function setTempo(d,v){if(!d.g||!v)return;glEnd();for(const x of D)bendEnd(x,true);if(S().sync&&tb(d)){tempo=tempo?tempo*v/(tb(d)*rateOf(d)):v;spread()}else{d.or=Math.max(.5,Math.min(2,v/bb(d)));setRate(d,d.or)}ui()}
+  const nudge=(d,s)=>d.g&&setTempo(d,(Math.round(bb(d)*br(d)*10)+s)/10);
   /* Gekoppelte Decks: das zweite folgt dem ersten, auch wenn ein Schlagzeuger schwankt */
   function follow(){
     const l=lead(),f=l&&other(l);if(!l?.play||!f.play||!linked()||l.bn||f.bn||f.loop?.N<1||l.loop?.N<1||f.hold)return;const t=now()+.03;if(t<f.seg.t||t<l.seg.t)return;
@@ -2679,7 +2686,7 @@ const mixer=(()=>{
     if(auto)return endAuto(true);const[A,B]=D;if(!A.buf||!B.buf)return toast('Lade zuerst zwei Songs');ready();hushMain();for(const d of D)d.hold=false;
     const a=B.play&&!A.play?B:A,b=other(a),M=S(),t=now()+late()+.03;if(b.play)pause(b);if(b.loop)b.loop=null;b.r=rateOf(b);
     if(!a.play){a.loop=null;a.r=rateOf(a);const p=Math.max(0,tAt(a.g,bAt(a.g,a.cue)-16));fade(a.n,true);spawn(a,t,p);auto={w:t+(a.cue-p)/a.r}}else auto={w:t};
-    const w=linked()?meet(a,b,b.cue,auto.w):auto.w,bt=60/(ok(a)?eff(a):ok(b)?eff(b):120);spawn(b,w,b.cue);b.wait=w-t>.12?w:0;auto={a,b,w,e:w+M.len*bt,mid:w+M.len/2*bt,x0:a.n,x1:b.n,bass:M.bass,sw:false};for(const d of D)d.cut[0]&&kill(d,0,0);if(M.bass)kill(b,0,1);ui()}
+    const w=linked()?meet(a,b,b.cue,auto.w):auto.w,bt=60/(eff(a)||eff(b)||120);spawn(b,w,b.cue);b.wait=w-t>.12?w:0;auto={a,b,w,e:w+M.len*bt,mid:w+M.len/2*bt,x0:a.n,x1:b.n,bass:M.bass,sw:false};for(const d of D)d.cut[0]&&kill(d,0,0);if(M.bass)kill(b,0,1);ui()}
   function endAuto(cancel){const u=auto;auto=null;if(!u)return;if(u.bass)for(const d of D)kill(d,0,0);if(cancel)stop();else pause(u.a);ui()}
   function beat(){
     const t=now();for(const d of D){if(d.play&&!d.loop&&at(d,t)>=d.dur-.03)pause(d);if(d.wait&&t>=d.wait){d.wait=0;ui()}}
@@ -2707,7 +2714,7 @@ const mixer=(()=>{
         const g=await beatGrid(ch,a.sampleRate,bpmOf(t),live);if(!live()||!g)return;const x=bpms[t.id]?.gr;d.g=g;if(x&&!g.weak){shift(g,x.o||0);if(x.d)g.db=(g.db+x.d)%4}
         settle(d,n,o)}
       if(live()){d.tr.gain.value=Math.max(.35,Math.min(1.7,.17/(d.g.loud||.17)));if(kl())await stretch(d,ch)}if(!live())return;
-      const u=other(d),M=mstr();if(ok(d)&&(!tempo||!u.buf||!ok(u)&&!u.play||!o.keep&&!u.play&&d===M))tempo=d.g.bpm;for(const y of D)if(y.buf)setRate(y,rateOf(y));d.msg='';d.load=false;dirty=true;const P=D[0].t&&D[1].t&&pairOf(D[0].t,D[1].t);if(P&&!o.keep)off=(P.x.o||0)*(pFind(P.x.a)===D[0].t?1:-1);ui();pairs();
+      const u=other(d),M=mstr();if(tb(d)&&(!tempo||!u.buf||!tb(u)&&!u.play||!o.keep&&!u.play&&d===M))tempo=tb(d);for(const y of D)if(y.buf)setRate(y,rateOf(y));d.msg='';d.load=false;dirty=true;const P=D[0].t&&D[1].t&&pairOf(D[0].t,D[1].t);if(P&&!o.keep)off=(P.x.o||0)*(pFind(P.x.a)===D[0].t?1:-1);ui();pairs();
     }catch(e){if(!live())return;d.load=false;d.buf=null;d.msg=e.auth?'Bitte neu anmelden':e.name==='TypeError'?'Keine Verbindung':e.message;console.warn('Mixer',e);ui()}
   }
   const old=new Map;let oldT=0;const settle=(d,n,o)=>{defaults(d,o.cue);d.pos=n?d.cue:Math.max(0,tAt(d.g,first1(d.g)))};
@@ -2745,22 +2752,24 @@ const mixer=(()=>{
     let wh=null;const whEnd=()=>{if(!wh)return;clearTimeout(wh.T);const d=wh.d;wh=null;letGo(d)};
     z.addEventListener('wheel',e=>{const u=e.deltaMode?16:1,x=e.deltaX*u;if(!wh&&Math.abs(e.deltaX)<=Math.abs(e.deltaY)||e.ctrlKey)return;e.preventDefault();if(!wh){const d=half(e);if(!grab(d))return;wh={d,p:d.pos,k:rate(d)}}if(!wh.d.gb){wh=null;return}wh.p=Math.max(0,Math.min(wh.d.dur-.1,wh.p+x*wh.k));drag(wh.d,wh.p);clearTimeout(wh.T);wh.T=setTimeout(whEnd,130)},{passive:false});
     el.addEventListener('click',e=>{const b=e.target.closest('[data-mx]');if(!b)return;const k=b.dataset.mx,n=b.closest('[data-dk]')?.dataset.dk,d=D[n];act(k,d,+b.dataset.i)});const ro=new ResizeObserver(l=>{for(const x of l)x.target._s=null;for(const d of D)over(d);dirty=true;run()});for(const c of $$('canvas',el))ro.observe(c)}
-  function act(k,d,i){({play:()=>toggle(d),pick:()=>pick(d.n),menu:()=>menu(d),loop:()=>loop(d),half:()=>loopLen(d,.5),dbl:()=>loopLen(d,2),jb:()=>jump(d,-8),jf:()=>jump(d,8),eq:()=>kill(d,i,!d.cut[i]),tdn:()=>nudge(d,-1),tup:()=>nudge(d,1),t0:()=>d.g&&(linked()?master(d.n):setTempo(d,d.g.bpm)),ma:()=>master(0),mb:()=>master(1),n0:offZero,xa:()=>xTo(0),xb:()=>xTo(1),test,sync:()=>{const m=S();m.sync=!m.sync;saveCfg();off=0;if(m.sync){const l=[mstr(),other(mstr())].find(ok);if(l)tempo=eff(l)}else for(const x of D)x.or=x.r;for(const x of D)if(x.buf)setRate(x,rateOf(x));ui()},kl:()=>keyLock(!kl()),bs:()=>{S().bass=!S().bass;saveCfg();ui()},lk:()=>D[0].t&&D[1].t?pairDialog(D[0].t,D[1].t,D[0].buf?D[0].cue:null,D[1].buf?D[1].cue:null):toast('Lade zuerst zwei Songs'),keys:keyHelp,sp:()=>stepSet(-1),sn:()=>stepSet(1),sq:()=>{const l=ownList(setC?.id);setC=null;setBar();if(l)go({v:'liste',id:l.id})}})[k]?.()}
+  function act(k,d,i){({play:()=>toggle(d),pick:()=>pick(d.n),menu:()=>menu(d),loop:()=>loop(d),half:()=>loopLen(d,.5),dbl:()=>loopLen(d,2),jb:()=>jump(d,-8),jf:()=>jump(d,8),eq:()=>kill(d,i,!d.cut[i]),tdn:()=>nudge(d,-1),tup:()=>nudge(d,1),t0:()=>d.g&&(synced()?master(d.n):setTempo(d,bb(d))),ma:()=>master(0),mb:()=>master(1),n0:offZero,xa:()=>xTo(0),xb:()=>xTo(1),test,sync,kl:()=>keyLock(!kl()),bs:()=>{S().bass=!S().bass;saveCfg();ui()},lk:()=>D[0].t&&D[1].t?pairDialog(D[0].t,D[1].t,D[0].buf?D[0].cue:null,D[1].buf?D[1].cue:null):toast('Lade zuerst zwei Songs'),keys:keyHelp,sp:()=>stepSet(-1),sn:()=>stepSet(1),sq:()=>{const l=ownList(setC?.id);setC=null;setBar();if(l)go({v:'liste',id:l.id})}})[k]?.()}
   /* Crossfader weich zu einer Seite */
   let xT=0;function xTo(v){if(auto){auto.bass&&D.forEach(d=>kill(d,0,0));auto=null;ui()}clearInterval(xT);const a=xf,t=performance.now();xT=setInterval(()=>{const k=Math.min(1,(performance.now()-t)/140);fade(a+(v-a)*k);if(k===1)clearInterval(xT)},16)}
   const shiftK=d=>kl()?0:Math.round(12*Math.log2(d.r)),keyOn=d=>{const k=d.t?keyOf(d.t):-1;if(k<0)return -1;return((k%12+shiftK(d))%12+12)%12+(k>11?12:0)};
   function head(d){
     if(!el)return;const s=$(`.dk.d${d.n}`,el),t=d.t,b=$('.dp',s),id=t?t.id:'';if(b.dataset.i!==id||!b.firstChild){b.dataset.i=id;b.innerHTML=t?`${cvT(t,'s')}<span class="m"><div class="el"></div><div class="el"></div></span>`:`<span class="dl">${L2[d.n]}</span><span class="m"><div class="el">Song wählen</div><div class="el">Deck ${L2[d.n]}</div></span>`;watch(b)}
     if(t){const m=$$('.m div',b);m[0].textContent=tt(t);m[1].textContent=d.msg||ta(t)||(t.beat?'DIY':t.al.a);m[1].classList.toggle('bad',!!d.msg&&!d.load)}
-    $('.de',s).textContent=d.g&&!d.g.weak?eff(d).toFixed(1):t&&bpmOf(t)?fb(bpmOf(t)):'';const k=keyOn(d),o=keyOn(other(d)),q=$('.dq',s);q.textContent=fk(k);q.className='dq key'+(k>=0&&o>=0&&harmonic(k,o)?' ok':'')}
+    $('.de',s).textContent=tb(d)?eff(d).toFixed(1):t&&bpmOf(t)?fb(bpmOf(t)):'';const k=keyOn(d),o=keyOn(other(d)),q=$('.dq',s);q.textContent=fk(k);q.className='dq key'+(k>=0&&o>=0&&harmonic(k,o)?' ok':'')}
   function ui(){
     if(!el)return;const M=S(),both=!!(D[0].buf&&D[1].buf);for(const d of D){head(d);const p=$(`.pd.d${d.n}`,el),g=$('.go',p);const pl=d.play||!!d.gb?.was;g.classList.toggle('on',pl);g.classList.toggle('wt',!!d.wait);const ic=pl?'pause':'play';if(g.dataset.s!==ic){g.dataset.s=ic;g.firstElementChild.outerHTML=ico(ic);g.setAttribute('aria-label',`Deck ${L2[d.n]} ${pl?'anhalten':'abspielen'}`)}
-      const l=$('[data-mx=loop]',p);l.setAttribute('aria-pressed',String(!!d.loop));$('b',l).textContent=d.lp<1?'1/'+1/d.lp:d.lp;$$('[data-mx=eq]',p).forEach((b,i)=>b.setAttribute('aria-pressed',String(!d.cut[i])));{const v=$('.tv',p),l=linked(),m=mstr()===d;v.firstChild.textContent=d.g?eff(d).toFixed(1):'BPM';v.lastChild.textContent=l?m?'Master':'folgt':'';v.classList.toggle('ms',l&&m);v.title=l?`Deck ${L2[d.n]} zum Master machen, mit Originaltempo`:'Originaltempo'}const H=d.t?hcs(d):[];$$('[data-hc]',p).forEach((b,i)=>{const c=H[i],s=c!=null;b.classList.toggle('set',s);b.classList.toggle('now',s&&d.cueSet&&Math.abs(d.cue-c)<.02);b.title=s?`Cue-Punkt ${i+1} bei ${mmss(c)||'0:00'}`:`Cue-Punkt ${i+1} hier setzen`;b.setAttribute('aria-label',b.title)});p.classList.toggle('nk',nk===d.n);const nv=Math.round(lead0(d)*1000);$('.nv',p).textContent=nv&&linked()?`${nv>0?'+':'−'}${Math.abs(nv)} ms`:'Nudge';for(const b of $$('button',p))if(!b.classList.contains('go'))b.disabled=!d.buf||b.classList.contains('nv')&&!(nv&&linked());g.disabled=!d.buf&&!!d.t}
+      const l=$('[data-mx=loop]',p);l.setAttribute('aria-pressed',String(!!d.loop));$('b',l).textContent=d.lp<1?'1/'+1/d.lp:d.lp;$$('[data-mx=eq]',p).forEach((b,i)=>b.setAttribute('aria-pressed',String(!d.cut[i])));{const v=$('.tv',p),l=synced(),m=mstr()===d,q=(br(d)-1)*100;v.firstChild.textContent=!d.g?'BPM':tb(d)?eff(d).toFixed(1):`${q>.04?'+':q<-.04?'−':''}${Math.abs(q).toFixed(1)}\u00a0%`;v.lastChild.textContent=l?m?'Master':'folgt':'';v.classList.toggle('ms',l&&m);v.title=l?`Deck ${L2[d.n]} zum Master machen, mit Originaltempo`:'Originaltempo'}const H=d.t?hcs(d):[];$$('[data-hc]',p).forEach((b,i)=>{const c=H[i],s=c!=null;b.classList.toggle('set',s);b.classList.toggle('now',s&&d.cueSet&&Math.abs(d.cue-c)<.02);b.title=s?`Cue-Punkt ${i+1} bei ${mmss(c)||'0:00'}`:`Cue-Punkt ${i+1} hier setzen`;b.setAttribute('aria-label',b.title)});p.classList.toggle('nk',nk===d.n);const nv=Math.round(lead0(d)*1000);$('.nv',p).textContent=nv&&linked()?`${nv>0?'+':'−'}${Math.abs(nv)} ms`:'Nudge';for(const b of $$('button',p))if(!b.classList.contains('go'))b.disabled=!d.buf||b.classList.contains('nv')&&!(nv&&linked());g.disabled=!d.buf&&!!d.t}
     $('[data-mx=test] span',el).textContent=auto?'Stopp':'Übergang proben';$('[data-mx=test]',el).disabled=!both;$('#mln',el).value=M.len;for(const[k,v]of[['sync',M.sync],['ma',!M.ms],['mb',M.ms],['kl',kl()],['bs',M.bass]])$(`[data-mx=${k}]`,el).setAttribute('aria-pressed',String(!!v));
     const P=pairOf(D[0].t,D[1].t),lk=$('[data-mx=lk]',el);lk.innerHTML=ico('link')+(P?'Verlinkt':'Passt zusammen');lk.setAttribute('aria-pressed',String(!!P));lk.disabled=!D[0].t||!D[1].t||D[0].t===D[1].t;
     $('#mft',el).textContent=fitLine(P);dirty=true;run()}
   function fitLine(P){const[A,B]=D;if(!A.t||!B.t)return A.t||B.t?`Wähle einen Song für Deck ${A.t?'B':'A'}.`:'Lade zwei Songs und höre, ob sie zusammenpassen.';if(auto)return now()<auto.w?`${L2[auto.b.n]} kommt gleich dazu`:`Übergang zu ${L2[auto.b.n]}`;const o=[];const a=keyOn(A),b=keyOn(B);if(a>=0&&b>=0)o.push(harmonic(a,b)?'Tonart passt':'Tonart reibt sich');
-    for(const d of D)if(d.g?.weak&&d.buf)o.push(`${L2[d.n]} ohne klaren Takt, darum ohne Sync`);if(linked()){for(const d of D){const v=(br(d)-1)*100;if(Math.abs(v)>=.05)o.push(`${L2[d.n]} ${Math.abs(v).toFixed(1)} % ${v>0?'schneller':'langsamer'}${Math.abs(v)>8?', das ist viel':''}`)}if(o.length<2&&A.r===1&&B.r===1)o.push('gleiches Tempo');const v=Math.round(off*1000);if(v)o.push(`${v>0?'A':'B'} ${Math.abs(v)} ms voraus`)}
+    for(const d of D)if(d.g?.weak&&d.buf)o.push(!S().sync?`${L2[d.n]} ohne klaren Takt`:tb(d)?`${L2[d.n]} ohne klaren Takt, nur das Tempo ist angeglichen`:`${L2[d.n]} ohne BPM, darum ohne Sync`);
+    if(!S().sync&&tb(A)&&tb(B)){const v=(oct(eff(B)/eff(A))-1)*100;o.push(Math.abs(v)<.05?'gleiches Tempo':`B ${Math.abs(v).toFixed(1)}\u00a0% ${v>0?'schneller':'langsamer'} als A`)}
+    if(synced()){for(const d of D){const v=(br(d)-1)*100;if(Math.abs(v)>=.05)o.push(`${L2[d.n]} ${Math.abs(v).toFixed(1)} % ${v>0?'schneller':'langsamer'}${Math.abs(v)>8?', das ist viel':''}`)}if(o.length<2&&A.r===1&&B.r===1)o.push('gleiches Tempo');const v=Math.round(off*1000);if(v)o.push(`${v>0?'A':'B'} ${Math.abs(v)} ms voraus`)}
     let s=o.join(', ');s=s?s[0].toUpperCase()+s.slice(1)+'.':'';return P?.x.x?`${s} «${P.x.x}»`:s}
   /* Übersicht eines Songs */
   let colC=null,colT=0;const col=()=>{const t=performance.now();if(!colC||t-colT>500){const c=getComputedStyle(el),v=k=>c.getPropertyValue(k).trim();colC={A:v('--ka'),B:v('--kb'),ink:v('--ink'),kt:v('--kt')};colT=t}return colC};
