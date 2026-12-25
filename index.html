@@ -858,7 +858,7 @@ if (typeof exports === 'object' && typeof module === 'object') {
 <script>
 {
 /* App key von Dropbox: kann leer bleiben, dann fragt die Seite danach. Er ist kein Geheimnis. */
-const APP_KEY='',BUILD='25.12.2026, 15:00';
+const APP_KEY='',BUILD='25.12.2026, 16:12';
 const API_HOST='https://api.dropboxapi.com',CONTENT_HOST='https://content.dropboxapi.com',IN_ARTIFACT=false;
 /* ---------- Tags lesen: MP3 (ID3v2), FLAC, M4A ---------- */
 const dec=(enc,b)=>new TextDecoder(enc).decode(b);
@@ -1545,7 +1545,7 @@ function listsView(m){
   $('#plm').onclick=()=>{box('Playlists',`<label class="row"><span class="m"><div>Playlist-Datei laden</div><div>M3U, M3U8 oder eine Sicherung aus Mugge</div></span><input type="file" id="plin" accept=".m3u,.m3u8,.json" multiple hidden></label>${lists.length?'<button class="row" id="plbak"><span class="m"><div>Alle Playlists sichern</div><div>Eine Datei mit allen Playlists</div></span></button>':''}<button class="row" id="plrb"><span class="m"><div>rekordbox-Sammlung laden</div><div>${rbState()}</div></span></button>`);
     $('#plin').onchange=e=>{const f=[...e.target.files];dlg.close();importLists(f)};if($('#plbak'))$('#plbak').onclick=()=>{dlg.close();backup()};$('#plrb').onclick=()=>rbSetup()};
 }
-function nameDialog(title,val,ok){box(title,`<input type="text" id="nm" maxlength="80" aria-label="Name" value="${esc(val)}" placeholder="Name"><div class="act" style="margin:16px 0 0"><button class="btn main" id="nmok">Speichern</button></div>`);const f=()=>{const n=$('#nm').value.trim();if(!n)return $('#nm').focus();dlg.close();ok(n)};$('#nmok').onclick=f;$('#nm').onkeydown=e=>{if(e.key==='Enter')f()};$('#nm').focus()}
+function nameDialog(title,val,ok){box(title,`<input type="text" id="nm" maxlength="80" aria-label="Name" value="${esc(val)}" placeholder="Name"><div class="act" style="margin:16px 0 0"><button class="btn main" id="nmok">Speichern</button></div>`);const f=()=>{const n=$('#nm').value.trim();if(!n)return $('#nm').focus();dlg.close();ok(n)};$('#nmok').onclick=f;$('#nm').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();f()}};$('#nm').focus()}
 function listView(m,l){
   if(!l){view={v:'listen'};return render()}
   const ts=listTracks(l),gone=l.s.length-ts.length,own=!l.cloud;rowsCtx=ts;
@@ -1563,8 +1563,8 @@ function sortable(h,done){h.addEventListener('pointerdown',e=>{const g=e.target.
   addEventListener('pointermove',mv);addEventListener('pointerup',end);addEventListener('pointercancel',end)})}
 /* Menü zu einem oder mehreren Titeln */
 /* Nur die Auswahl der Playlists und Sets, für die eigenen Songs */
-function saveMenu(t){const it=(k,a,b)=>`<button class="row" data-k="${esc(k)}"><span class="m"><div class="el">${a}</div>${b?`<div class="el">${b}</div>`:''}</span></button>`;box('Speichern in',lists.filter(l=>l.id!==LIKE).sort((a,b)=>!!b.st-!!a.st).map(x=>it(x.id,(has(x,t)?'✓ ':'')+esc(x.n),(x.st?[ 'Set',setLine(x)].filter(Boolean).map(esc).join(', ')+', ':'')+x.s.length+' Titel')).join('')+it('new','Neue Playlist …'));
-  for(const b of $$('[data-k]',dlg))b.onclick=()=>{dlg.close();if(b.dataset.k==='new')return nameDialog('Neue Playlist','',n=>{addTo(newList(n),[t]);toast(`In «${n}» gespeichert`)});const x=ownList(b.dataset.k);if(has(x,t)){dropFrom(x,t);toast(`Aus «${x.n}» entfernt`)}else{addTo(x,[t]);toast(`In «${x.n}» gespeichert`)}}}
+function saveMenu(t){const it=(k,a,b)=>`<button class="row" data-k="${esc(k)}"><span class="m"><div class="el">${a}</div>${b?`<div class="el">${b}</div>`:''}</span></button>`;box('Speichern in',(t.beat?'':it(LIKE,(likes()&&has(likes(),t)?'✓ ':'')+'Gemerkt'))+lists.filter(l=>l.id!==LIKE).sort((a,b)=>!!b.st-!!a.st).map(x=>it(x.id,(has(x,t)?'✓ ':'')+esc(x.n),(x.st?[ 'Set',setLine(x)].filter(Boolean).map(esc).join(', ')+', ':'')+x.s.length+' Titel')).join('')+it('new','Neue Playlist …'));
+  for(const b of $$('[data-k]',dlg))b.onclick=()=>{dlg.close();if(b.dataset.k===LIKE)return like(t);if(b.dataset.k==='new')return nameDialog('Neue Playlist','',n=>{addTo(newList(n),[t]);toast(`In «${n}» gespeichert`)});const x=ownList(b.dataset.k);if(has(x,t)){dropFrom(x,t);toast(`Aus «${x.n}» entfernt`)}else{addTo(x,[t]);toast(`In «${x.n}» gespeichert`)}}}
 function trackMenu(ts,lid){
   if(ts[0]?.beat)return beatMenu(ts[0],lid);
   const one=ts.length===1?ts[0]:null,l=lid&&ownList(lid),i=l&&one?l.s.findIndex(e=>find1(e)===one):-1;
@@ -2788,8 +2788,8 @@ const mixer=(()=>{
     const draw=()=>{const q=norm($('#mq').value.trim()),w=q.split(/\s+/);let l=sug;if(q){l=[];for(const t of all())if(w.every(x=>norm(tt(t)+' '+ta(t)+' '+t.al.t).includes(x))){l.push(t);if(l.length>150)break}}$('#ml').innerHTML=(q?'':`<h3 style="margin-top:4px">${head}</h3>`)+(l.map(row1).join('')||'<p class="dim" style="padding:14px 0">Nichts gefunden.</p>');watch($('#ml'));for(const b of $$('[data-pt]',dlg))b.onclick=()=>{dlg.close();setC=null;setBar();ready();load(n,trk(b.dataset.pt))}};
     let T1;$('#mq').oninput=()=>{clearTimeout(T1);T1=setTimeout(draw,120)};draw();if(FINE)$('#mq').focus()}
   function menu(d){const c=L2[d.n];if(!d.t)return pick(d.n);const it=(k,a,b='')=>`<button class="row" data-k="${k}"><span class="m"><div class="el">${a}</div>${b?`<div class="el">${b}</div>`:''}</span></button>`;
-    box(`<span class="el">${esc(tt(d.t))}</span>`,it('pick','Anderen Song wählen')+it('swap','Decks tauschen','A wird B und umgekehrt')+(d.buf?it('cues','Cue-Punkte'):'')+(d.g?it('grid','Takt stimmt nicht'):'')+(partner(d.t).length?it('pw',`Passt zu ${plural(partner(d.t).length,'Song','Songs')}`):'')+it('main','Im Player öffnen'));
-    for(const b of $$('[data-k]',dlg))b.onclick=()=>{dlg.close();({pick:()=>pick(d.n),swap,cues:()=>cueList(d),grid:()=>gridDialog(d),pw:()=>pairsDialog(d.t),main:()=>{stop();player.start([d.t],0,undefined,d.pos)}})[b.dataset.k]()}}
+    box(`<span class="el">${esc(tt(d.t))}</span>`,it('pick','Anderen Song wählen')+it('sv','In Playlist oder Set speichern')+it('swap','Decks tauschen','A wird B und umgekehrt')+(d.buf?it('cues','Cue-Punkte'):'')+(d.g?it('grid','Takt stimmt nicht'):'')+(partner(d.t).length?it('pw',`Passt zu ${plural(partner(d.t).length,'Song','Songs')}`):'')+it('main','Im Player öffnen'));
+    for(const b of $$('[data-k]',dlg))b.onclick=()=>{dlg.close();({pick:()=>pick(d.n),sv:()=>saveMenu(d.t),swap,cues:()=>cueList(d),grid:()=>gridDialog(d),pw:()=>pairsDialog(d.t),main:()=>{stop();player.start([d.t],0,undefined,d.pos)}})[b.dataset.k]()}}
   function cueList(d){if(!d.buf)return;const draw=()=>{const h=hcs(d);box(`Cue-Punkte Deck ${L2[d.n]}`,`<p class="dim">Vier Stellen pro Song. Sie bleiben gespeichert${wOn()?', auf allen Geräten':''}.</p>${h.map((c,i)=>`<div class="row cql"><span class="m"><div><b>${i+1}</b>${c==null?'<span class="dim">Leer</span>':mmss(c)||'0:00'}</div></span><button class="btn" data-s="${i}">Hier setzen</button><button class="ic" data-d="${i}" aria-label="Cue-Punkt ${i+1} löschen"${c==null?' disabled':''}>${ico('x')}</button></div>`).join('')}<div class="act" style="margin:14px 0 0"><button class="btn" id="cqr"${DEMO||!h.some(c=>c!=null)?' disabled':''}>Nach rekordbox übertragen</button></div>`);$('#cqr').onclick=()=>rbCueDialog();
     for(const b of $$('[data-s]',dlg))b.onclick=()=>{hotSet(d,+b.dataset.s,onGrid(d,at(d,now())));draw()};for(const b of $$('[data-d]',dlg))b.onclick=()=>{hotSet(d,+b.dataset.d,null);draw()}};draw()}
   function swap(){const[a,b]=D.map(d=>({t:d.t,c:d.cueSet?d.cue:null}));if(b.t)load(0,b.t,b.c!=null?{cue:b.c}:{});if(a.t)load(1,a.t,a.c!=null?{cue:a.c}:{})}
